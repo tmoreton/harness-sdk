@@ -379,11 +379,16 @@ and [Storage](../sdk/storage.md) for backend configuration and tradeoffs.
 
 ## Add approval gates with interrupts
 
-LangGraph pauses a run with `interrupt()` or <Syntax py="interrupt_before" ts="interruptBefore" />. Strands raises
-an interrupt from a hook or a tool, hands control back with the pending
-interrupt, and resumes when you pass a response. To gate a node in a graph,
-raise the interrupt from a `BeforeNodeCallEvent` hook and loop until the run
-stops interrupting:
+When you port a LangGraph `interrupt()`, decide what the reviewer needs to
+approve. If the review agent needs permission to read the case, pause before
+the `review` node starts. If the agent can read the case but needs permission
+to send the decision, [gate the tool call](../sdk/agents/approve-before-acting.md)
+that sends it.
+
+To port <Syntax py="interrupt_before" ts="interruptBefore" /> on the `review`
+node, raise an interrupt from a `BeforeNodeCallEvent` hook. Pass the reviewer's
+answer back to the graph with the interrupt ID. Repeat until the graph stops
+requesting input.
 
 ```python {16}
 import json
@@ -436,6 +441,34 @@ differs in a few areas: hooks attach via `graph.addHook()` rather than a
 results carrying a `nodeId` rather than a dictionary keyed by node ID. For
 runnable examples in both languages,
 see [Interrupts in multi-agent systems](../sdk/interrupts-multi-agent.md).
+
+### Check what runs when you resume
+
+In LangGraph, resuming an `interrupt()` restarts the node that called it. In
+the Strands example, resuming runs the approval hook again. The first call
+pauses before `review` starts. On the second call, `event.interrupt()` returns
+the reviewer's answer.
+
+If the hook emails the reviewer before it pauses, it sends the email again
+on resume. Have the caller send the request when it receives the pending
+interrupt. Keep any work before the interrupt safe to repeat.
+
+Run the example twice, once for each decision. Check that `analysis` runs only
+once per case and that `review` runs only after approval.
+
+<Tabs>
+<Tab label="Python">
+Enter `y` to run `review` and print its message. Press Enter to decline.
+On decline, the hook sets `event.cancel_node` and `graph(responses)` raises
+`RuntimeError` with the message `Reviewer declined to proceed`. The final
+`print` never runs.
+</Tab>
+<Tab label="TypeScript">
+Set `event.cancel` when the reviewer declines. After `graph.invoke()` returns,
+find the result with `nodeId` equal to `review`. Expect `Status.COMPLETED` on
+approval and `Status.CANCELLED` on decline.
+</Tab>
+</Tabs>
 
 ## Bound a run
 
